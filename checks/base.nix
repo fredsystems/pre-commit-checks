@@ -138,6 +138,16 @@ let
       user_agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.2 Safari/605.1.15"
       header = { "accept" = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "accept-language" = "en-US,en;q=0.9" }
 
+      # github.com blob pages are throttled (429/503) for automated clients,
+      # persistently enough from shared CI IPs that retries do not help, and
+      # GITHUB_TOKEN does not cover them: lychee's API fallback only checks
+      # that a public repo exists, never a path inside it. The raw CDN serves
+      # the same file and returns a real 404 when it is gone. lychee already
+      # does this rewrite itself for blob links with a #fragment or #L line.
+      remap = [
+        '^https://github\.com/([^/]+)/([^/]+)/blob/(.+)$ https://raw.githubusercontent.com/$1/$2/$3',
+      ]
+
       exclude_all_private = true
 
       exclude = [

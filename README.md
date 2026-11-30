@@ -53,7 +53,12 @@ throttling, and excludes for placeholder hosts such as `http://dockerhost:8080`)
   regular expression per line. Matching URLs are skipped.
 - **GitHub rate limits**: set `GITHUB_TOKEN` in the environment that runs
   pre-commit (e.g. `env: GITHUB_TOKEN: ${{ github.token }}` on the CI lint
-  step) so github.com links are checked through the API.
+  step). lychee falls back to the API when a github.com repo link is rate
+  limited, but that fallback only confirms the repo exists, so it cannot help
+  links to a file inside a public repo.
+- **GitHub file links**: `https://github.com/<owner>/<repo>/blob/<ref>/<path>`
+  links are checked against `raw.githubusercontent.com`, which is not
+  throttled like github.com pages and still returns 404 for a missing file.
 - **Nix sandbox**: inside `nix flake check` there is no network, so only local
   file links are checked there.
 - **Opting out**: pass `enableLinkCheck = false` to `mkCheck`.
