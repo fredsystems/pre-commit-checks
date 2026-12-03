@@ -18,8 +18,12 @@ on:
 permissions:
   contents: read
 
+# Per commit, not per ref: GitHub keeps only one pending run per group, so a
+# shared group would drop the middle of three quick pushes to main and leave
+# that revision uncached. This still stops a push and a dispatch of the same
+# commit from building it twice.
 concurrency:
-  group: cache-${{ github.ref }}
+  group: cache-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
