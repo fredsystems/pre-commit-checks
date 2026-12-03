@@ -50,6 +50,23 @@ let
     hash = "sha256-v6pUCXHtmwYq7V3Wjqzxjt1c3rEXkk11F/b4sN2zoPI=";
   };
 
+  # FIXME(hadolint-junit-clock-race): WORKAROUND, not a fix.
+  # test/Hadolint/Formatter/JUnitSpec.hs reads the clock once when the spec
+  # loads and builds its expected <testsuite> name and id from it, to the
+  # second; the formatter reads the clock again when it renders. When a second
+  # boundary falls between the two, all three JUnit tests fail (seen on
+  # 2026-12-03: expected 18:31:04, got 18:31:05) and so does the whole
+  # hadolint build. Skips only that spec, in the build we make ourselves;
+  # every other test still runs, including the ones covering the patch above.
+  # Delete this step once upstream's JUnit test no longer depends on the wall
+  # clock. Tracked by fredsystems/nixos
+  # .github/workflows/track-upstream-fixes.yaml.
+  skipJunitClockRace = hl.overrideCabal (drv: {
+    testFlags = (drv.testFlags or [ ]) ++ [
+      "--skip"
+      "/Hadolint.Formatter.JUnit/"
+    ];
+  });
 in
 if fixLanguageDocker || fixSpdx || fixShellTracking then
   hl.justStaticExecutables (
@@ -66,6 +83,7 @@ if fixLanguageDocker || fixSpdx || fixShellTracking then
         )
       )
       (if fixShellTracking then hl.appendPatch shellTrackingPatch else lib.id)
+      skipJunitClockRace
     ]
   )
 else
