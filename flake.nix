@@ -4,6 +4,12 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
 
+    # What this flake builds its own tools from (`tools` below). Separate from
+    # `nixpkgs` on purpose: consumers set `precommit.inputs.nixpkgs.follows`,
+    # and that must not reach these. Otherwise every consumer's lock is its
+    # own derivation and the binary cache never hits.
+    nixpkgs-tools.url = "github:nixos/nixpkgs/nixos-unstable";
+
     git-hooks = {
       url = "github:cachix/git-hooks.nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -17,6 +23,7 @@
     {
       self,
       nixpkgs,
+      nixpkgs-tools,
       git-hooks,
       flake-utils,
       rust-overlay,
@@ -26,6 +33,19 @@
       systems = flake-utils.lib.defaultSystems;
 
       inherit (nixpkgs) lib;
+
+      # ──────────────────────────────────────────────────────────────
+      # Tools this flake builds itself rather than taking from a cache
+      # that already has them. Built from nixpkgs-tools, so each is one
+      # derivation per revision of this flake, pushed to
+      # fredsystems.cachix.org by .github/workflows/cache.yaml and
+      # exported as `packages.<system>.<name>`.
+      # ──────────────────────────────────────────────────────────────
+      tools = system: {
+        hadolint = import ./tools/hadolint.nix {
+          pkgs = import nixpkgs-tools { inherit system; };
+        };
+      };
 
       # ──────────────────────────────────────────────────────────────
       # Normalize + merge helpers
@@ -111,7 +131,10 @@
           let
             pkgs = import nixpkgs { inherit system; };
           in
-          import ./checks/docker.nix { inherit pkgs extraExcludes; };
+          import ./checks/docker.nix {
+            inherit pkgs extraExcludes;
+            inherit (tools system) hadolint;
+          };
 
         mkPythonCheck =
           {
@@ -278,10 +301,18 @@
       ## the hooks inside the Nix sandbox (no network) and so needs a separate
       ## online link-check step:
       ##   nix run --inputs-from . <input>#link-check -- <files>
+      ##
+      ## Everything from `tools` too, so a consumer that wants one of them
+      ## outside the hook suite (a dev shell, say) gets the cached build:
+      ##   precommit.packages.${system}.hadolint
       ##############################################################################
-      packages = nixpkgs.lib.genAttrs systems (system: {
-        link-check = (self.lib.mkBaseCheck { inherit system; }).linkCheck;
-      });
+      packages = nixpkgs.lib.genAttrs systems (
+        system:
+        tools system
+        // {
+          link-check = (self.lib.mkBaseCheck { inherit system; }).linkCheck;
+        }
+      );
 
       ##############################################################################
       ## CHECKS FOR *THIS* REPO
