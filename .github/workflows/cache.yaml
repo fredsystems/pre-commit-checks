@@ -1,0 +1,67 @@
+---
+name: Cache
+
+# Builds everything this flake exports under `packages` -- the tools it
+# builds itself from nixpkgs-tools (see `tools` in flake.nix) -- and pushes
+# them to fredsystems.cachix.org. Those are one derivation per revision of
+# this flake, whatever nixpkgs a consumer locks, so every consumer's Lint
+# substitutes them instead of compiling them on each run.
+#
+# Runs on every push to main, which is what consumers lock. A dispatch
+# refills the cache by hand.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cache-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  push:
+    name: Build and push (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          - macos-latest
+
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@8aa03977d8d733052d78f4e008a241fd1dbf36b3 # v31
+        with:
+          nix_path: nixpkgs=channel:nixos-unstable
+
+      # Pulls from the cache too, so an unchanged tool is not rebuilt.
+      # skipPush: only what the build step names is pushed, not every path
+      # the job happened to fetch.
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+        with:
+          name: fredsystems
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: true
+
+      - name: Build packages
+        run: |
+          system="$(nix eval --raw --impure --expr builtins.currentSystem)"
+          nix eval --json ".#packages.${system}" --apply builtins.attrNames \
+            | jq -r '.[]' \
+            | sed "s|^|.#packages.${system}.|" \
+            | xargs nix build --no-link --print-out-paths --print-build-logs \
+            > "$RUNNER_TEMP/paths"
+          cat "$RUNNER_TEMP/paths"
+
+      - name: Push to fredsystems.cachix.org
+        run: cachix push fredsystems < "$RUNNER_TEMP/paths"
