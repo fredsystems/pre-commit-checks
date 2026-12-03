@@ -116,6 +116,29 @@ Run it with:
 nix flake check
 ```
 
+### Binary cache
+
+A few hook tools are built by this flake itself rather than taken as-is from
+nixpkgs. Today that is hadolint, which carries patches. They are built from this
+flake's own `nixpkgs-tools` input, which a consumer's `nixpkgs.follows` does not
+override. So each one is a single derivation per revision of this flake, and
+`.github/workflows/cache.yaml` pushes it to `fredsystems.cachix.org` on every
+push to main.
+
+Add the cache to a consumer's CI so it substitutes them instead of compiling
+them on every run:
+
+```yaml
+- uses: cachix/install-nix-action@<pin> # v31
+  with:
+    extra_nix_config: |
+      extra-substituters = https://fredsystems.cachix.org
+      extra-trusted-public-keys = fredsystems.cachix.org-1:XeBBi2vhK7BV9Wez1VIJx2uSYNRsHdjGBQbjssp+/wk=
+```
+
+The same tools are exported as `packages.<system>.<name>` (for example
+`precommit.packages.${system}.hadolint`) for use outside the hook suite.
+
 ---
 
 ## 🧪 Development Shell (for this flake)
