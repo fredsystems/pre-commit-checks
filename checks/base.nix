@@ -371,9 +371,7 @@ in
   # CI that runs hooks in the Nix sandbox but must check links online.
   linkCheck = lycheeWrapper;
 
-  enabledPackages = [ ];
   passthru = {
     devPackages = [ ];
-    libPath = [ ];
   };
 }

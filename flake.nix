@@ -262,6 +262,7 @@
             enableBiome ? true,
             enableTsc ? false,
             tsConfig ? "tsconfig.json",
+            tscCommand ? null,
           }:
           let
             pkgs = import nixpkgs { inherit system; };
@@ -273,6 +274,7 @@
               enableBiome
               enableTsc
               tsConfig
+              tscCommand
               ;
           };
 
@@ -311,6 +313,9 @@
               enableFlake8 = true;
             },
 
+            # `tscCommand`: run the project's own tsc instead of nixpkgs', e.g.
+            # "acarshub-backend/node_modules/.bin/tsc" (relative to the repo
+            # root). See checks/javascript.nix.
             javascript ? {
               enableBiome = true;
               enableTsc = false;
@@ -359,6 +364,7 @@
                 self.lib.mkJavascriptCheck {
                   inherit system extraExcludes;
                   inherit (javascript) enableBiome enableTsc tsConfig;
+                  tscCommand = javascript.tscCommand or null;
                 }
               else
                 null;

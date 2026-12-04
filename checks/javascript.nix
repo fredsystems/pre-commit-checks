@@ -4,6 +4,14 @@
   enableBiome ? true,
   enableTsc ? false,
   tsConfig ? "tsconfig.json$",
+  # The project's own tsc, as a command run from the repository root, e.g.
+  # "acarshub-backend/node_modules/.bin/tsc". tsc type-checks against
+  # node_modules and is usually a build dependency too, so in a project with
+  # an npm toolchain it belongs to that toolchain: nixpkgs' TypeScript is a
+  # different version (and `npx tsc` can resolve to a hoisted transitive
+  # copy). The hook then needs node_modules, i.e. it runs in the dev shell
+  # after `npm ci`, not in `nix flake check`. Null means nixpkgs' tsc.
+  tscCommand ? null,
 }:
 
 let
@@ -25,6 +33,8 @@ let
   tscPackage =
     if pkgs.lib.versionAtLeast pkgs.typescript.version "7" then pkgs.typescript else pkgs.typescript-go;
 
+  useNixpkgsTsc = enableTsc && tscCommand == null;
+
   hooks =
     { }
     // pkgs.lib.optionalAttrs enableBiome {
@@ -40,12 +50,11 @@ let
     // pkgs.lib.optionalAttrs enableTsc {
       tsc = {
         enable = true;
-        entry = "${tscPackage}/bin/tsc";
+        entry = if tscCommand != null then tscCommand else "${tscPackage}/bin/tsc";
         args = [
           "--build"
           tsConfig
         ];
-        # files = tsConfig;
         pass_filenames = false;
       };
     };
@@ -53,12 +62,8 @@ in
 {
   inherit hooks excludes;
 
-  enabledPackages =
-    (pkgs.lib.optional enableBiome pkgs.biome) ++ (pkgs.lib.optional enableTsc tscPackage);
-
   passthru = {
     devPackages =
-      (pkgs.lib.optional enableBiome pkgs.biome) ++ (pkgs.lib.optional enableTsc tscPackage);
-    libPath = [ ];
+      (pkgs.lib.optional enableBiome pkgs.biome) ++ (pkgs.lib.optional useNixpkgsTsc tscPackage);
   };
 }

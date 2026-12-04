@@ -41,9 +41,7 @@ in
 {
   inherit hooks excludes;
 
-  enabledPackages = [ ];
   passthru = {
     devPackages = [ ];
-    libPath = [ ];
   };
 }

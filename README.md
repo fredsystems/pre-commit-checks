@@ -137,6 +137,31 @@ choose a toolchain or hand one out, and adds no Rust to `enabledPackages`, so
 only the repository's toolchain is ever on PATH. Note that rustup only reads
 a file named `rust-toolchain.toml` (or `rust-toolchain`).
 
+### JavaScript / TypeScript
+
+`check_javascript = true` adds biome and, with `javascript.enableTsc`, tsc.
+Both come from the repository's nixpkgs (it `follows` into this flake), so
+they are already served by cache.nixos.org.
+
+Give each tool one owner. biome is a pure linter: let nixpkgs own it, and have
+npm scripts call the `biome` on PATH rather than carrying their own
+`@biomejs/biome`, or the hook and `npm run lint` can disagree. tsc belongs to
+the project (it type-checks against `node_modules` and usually builds it too),
+so point the hook at the project's own:
+
+```nix
+javascript = {
+  enableBiome = true;
+  enableTsc = true;
+  tsConfig = "./tsconfig.json";
+  tscCommand = "acarshub-backend/node_modules/.bin/tsc"; # relative to the repo root
+};
+```
+
+That hook then needs `node_modules`, so it runs in the dev shell after
+`npm ci` rather than in `nix flake check`. Without `tscCommand`, nixpkgs'
+TypeScript is used.
+
 ### Repo-local hooks
 
 `extraHooks` adds hooks of your own, merged over the bundles' hooks. A hook
