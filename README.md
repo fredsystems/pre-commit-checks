@@ -139,6 +139,42 @@ them on every run:
 The same tools are exported as `packages.<system>.<name>` (for example
 `precommit.packages.${system}.hadolint`) for use outside the hook suite.
 
+### Hook tool: prek
+
+Hooks run with [prek](https://github.com/j178/prek), with a `pre-commit`
+command that runs prek, so `pre-commit run --all-files` still works. Every
+consumer must use the same tool. Python pre-commit and prek cannot share a
+hooks directory: each tool's install moves the other's hook to
+`<hook>.legacy` and runs it too ("migration mode"), and the legacy hook then
+refuses to run, so every commit fails.
+
+A repository that adds its own hooks must therefore build its hook set with
+`lib.mkRun`, not with `git-hooks.lib.<system>.run` directly. Called directly,
+git-hooks.nix picks its own default tool, which can change on any flake bump.
+`mkRun` takes the same arguments as git-hooks' `run`, plus `system`, minus
+`package`:
+
+```nix
+base = precommit.lib.mkBaseCheck { inherit system; };
+
+run = precommit.lib.mkRun {
+  inherit system;
+  src = ./.;
+  inherit (base) excludes;
+  hooks = base.hooks // {
+    my-local-hook = {
+      enable = true;
+      entry = "./scripts/my-check.sh";
+    };
+  };
+};
+```
+
+The shell hook from `mkRun` (and from `mkCheck`) first deletes every hook
+file that either tool generated, including `.legacy` copies, then installs.
+Hand-written hooks are left alone. A clone broken by the tool switch is
+repaired the next time its dev shell loads.
+
 ---
 
 ## 🧪 Development Shell (for this flake)
@@ -151,7 +187,7 @@ nix develop
 
 Includes tools such as:
 
-- pre-commit
+- prek (also as `pre-commit`)
 - deadnix
 - statix
 - nixfmt
@@ -173,6 +209,7 @@ pre-commit-checks/
 | Attribute              | Description                                             |
 | ---------------------- | ------------------------------------------------------- |
 | `lib.mkPrecommitCheck` | Main function for generating per‑repo pre-commit checks |
+| `lib.mkRun`            | git-hooks' `run` with the hook tool pinned; for extra hooks |
 
 ---
 
