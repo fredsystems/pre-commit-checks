@@ -99,7 +99,7 @@ Then define a check in your flake:
 
 ```nix
 checks.pre-commit =
-  precommit-base.lib.mkPrecommitCheck {
+  precommit-base.lib.mkCheck {
     system = builtins.currentSystem;
     src = ./.;
 
@@ -109,6 +109,51 @@ checks.pre-commit =
     ];
   };
 ```
+
+### Rust
+
+`check_rust = true` adds `cargo-fmt`, `cargo-clippy` and `tombi` (TOML lint,
+failing on warnings), plus `xtask-check` with `enableXtask`. It needs the
+repository's own toolchain, the same one its dev shell and package build use,
+so the hooks lint with exactly the compiler the project builds with:
+
+```nix
+rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+
+checks.pre-commit = precommit-base.lib.mkCheck {
+  inherit system rustToolchain;
+  src = ./.;
+  check_rust = true;
+};
+
+devShells.default = pkgs.mkShell {
+  packages = [ rustToolchain ] ++ self.checks.${system}.pre-commit.enabledPackages;
+  inherit (self.checks.${system}.pre-commit) shellHook;
+};
+```
+
+The toolchain must include the `clippy` and `rustfmt` components. pcc does not
+choose a toolchain or hand one out, and adds no Rust to `enabledPackages`, so
+only the repository's toolchain is ever on PATH. Note that rustup only reads
+a file named `rust-toolchain.toml` (or `rust-toolchain`).
+
+### Repo-local hooks
+
+`extraHooks` adds hooks of your own, merged over the bundles' hooks. A hook
+with the same name as a bundle hook replaces it whole:
+
+```nix
+extraHooks = {
+  my-check = {
+    enable = true;
+    entry = "./scripts/my-check.sh";
+    pass_filenames = false;
+  };
+};
+```
+
+Text fixers (`trailing-whitespace`, `mixed-line-ending`, `end-of-file-fixer`)
+run on text files only, so binaries need no excludes of their own.
 
 Run it with:
 
@@ -148,11 +193,11 @@ hooks directory: each tool's install moves the other's hook to
 `<hook>.legacy` and runs it too ("migration mode"), and the legacy hook then
 refuses to run, so every commit fails.
 
-A repository that adds its own hooks must therefore build its hook set with
-`lib.mkRun`, not with `git-hooks.lib.<system>.run` directly. Called directly,
-git-hooks.nix picks its own default tool, which can change on any flake bump.
-`mkRun` takes the same arguments as git-hooks' `run`, plus `system`, minus
-`package`:
+So never call `git-hooks.lib.<system>.run` directly: git-hooks.nix then picks
+its own default tool, which can change on any flake bump. Add repo-local hooks
+with `mkCheck`'s `extraHooks` (above). For anything `mkCheck` cannot express,
+`lib.mkRun` is the low-level entry point. It takes the same arguments as
+git-hooks' `run`, plus `system`, minus `package`:
 
 ```nix
 base = precommit.lib.mkBaseCheck { inherit system; };
@@ -170,10 +215,11 @@ run = precommit.lib.mkRun {
 };
 ```
 
-The shell hook from `mkRun` (and from `mkCheck`) first deletes every hook
-file that either tool generated, including `.legacy` copies, then installs.
-Hand-written hooks are left alone. A clone broken by the tool switch is
-repaired the next time its dev shell loads.
+Before installing, the shell hook from `mkRun` (and from `mkCheck`) deletes
+what the tool switch left behind: any `.legacy` copy either tool generated,
+and any Python pre-commit hook. prek's own hooks and hand-written hooks are
+kept. A clone broken by the switch is repaired the next time its dev shell
+loads, and a healthy one is not touched.
 
 ---
 
@@ -208,7 +254,7 @@ pre-commit-checks/
 
 | Attribute              | Description                                             |
 | ---------------------- | ------------------------------------------------------- |
-| `lib.mkPrecommitCheck` | Main function for generating per‑repo pre-commit checks |
+| `lib.mkCheck`          | Main function for generating per‑repo pre-commit checks |
 | `lib.mkRun`            | git-hooks' `run` with the hook tool pinned; for extra hooks |
 
 ---
