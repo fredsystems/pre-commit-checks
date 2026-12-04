@@ -117,7 +117,15 @@ failing on warnings), plus `xtask-check` with `enableXtask`. It needs the
 repository's own toolchain, the same one its dev shell and package build use,
 so the hooks lint with exactly the compiler the project builds with:
 
+`rust-bin` comes from `precommit.overlays.rust`, oxalica/rust-overlay at this
+flake's pin, so Rust repos share one pin instead of each carrying a
+rust-overlay input:
+
 ```nix
+pkgs = import nixpkgs {
+  inherit system;
+  overlays = [ precommit-base.overlays.rust ];
+};
 rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
 
 checks.pre-commit = precommit-base.lib.mkCheck {
@@ -283,6 +291,7 @@ pre-commit-checks/
 | ---------------------- | ------------------------------------------------------- |
 | `lib.mkCheck`          | Main function for generating per‑repo pre-commit checks |
 | `lib.mkRun`            | git-hooks' `run` with the hook tool pinned; for extra hooks |
+| `overlays.rust`        | rust-overlay at this flake's pin, for building `rustToolchain` |
 
 ---
 

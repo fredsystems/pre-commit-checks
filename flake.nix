@@ -407,6 +407,18 @@
       };
 
       ##############################################################################
+      ## OVERLAYS
+      ##
+      ## rust: oxalica/rust-overlay at this flake's pin, so Rust consumers share
+      ## one pin (bumped with this flake) instead of each carrying their own
+      ## rust-overlay input. It supplies `rust-bin`; the consumer still chooses
+      ## its toolchain from it and passes that to mkCheck as `rustToolchain`:
+      ##   pkgs = import nixpkgs { inherit system; overlays = [ precommit.overlays.rust ]; };
+      ##   rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+      ##############################################################################
+      overlays.rust = import rust-overlay;
+
+      ##############################################################################
       ## PACKAGES
       ##
       ## link-check: the lychee hook on its own, for consumers whose CI runs
@@ -448,12 +460,12 @@
               // args
             );
 
-          # Stands in for a consumer's own toolchain. rust-overlay is an input
-          # of this flake only for this.
+          # Stands in for a consumer's own toolchain, built the way a consumer
+          # builds it: from the exported overlay.
           rustToolchain =
             (import nixpkgs {
               inherit system;
-              overlays = [ (import rust-overlay) ];
+              overlays = [ self.overlays.rust ];
             }).rust-bin.stable.latest.default;
         in
         {
