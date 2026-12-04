@@ -115,15 +115,21 @@
       # otherwise the clone would be left with no hooks at all. A clone
       # already broken by the switch repairs itself the next time its dev
       # shell loads, and an unbroken one is not touched.
+      #
+      # It only runs when that install will happen: `configPath` (the
+      # evaluated one, so a custom path is honoured) must be absent or a
+      # symlink, because git-hooks refuses to replace a regular file, and
+      # mkRun skips it entirely when `install.enable` is false.
       cleanStaleHooks =
-        pkgs:
+        pkgs: configPath:
         let
           git = lib.getExe pkgs.git;
           grep = lib.getExe pkgs.gnugrep;
         in
         ''
           __pcc_hooks_dir="$(${git} rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/hooks"
-          if [ -d "$__pcc_hooks_dir" ]; then
+          __pcc_config="$(${git} rev-parse --show-toplevel 2>/dev/null)/"${lib.escapeShellArg configPath}
+          if [ -d "$__pcc_hooks_dir" ] && { [ -L "$__pcc_config" ] || [ ! -e "$__pcc_config" ]; }; then
             __pcc_removed=
             for __pcc_hook in "$__pcc_hooks_dir"/*; do
               [ -f "$__pcc_hook" ] || continue
@@ -138,7 +144,6 @@
             done
             if [ -n "$__pcc_removed" ]; then
               echo 1>&2 "pre-commit-checks: removed stale pre-commit/prek hooks; reinstalling with prek"
-              __pcc_config="$(${git} rev-parse --show-toplevel)/.pre-commit-config.yaml"
               [ -L "$__pcc_config" ] && unlink "$__pcc_config"
             fi
           fi
@@ -173,7 +178,9 @@
           ) "pre-commit-checks: lib.mkRun pins the hook tool; do not pass `package`";
           run
           // {
-            shellHook = cleanStaleHooks pkgs + (run.shellHook or "");
+            shellHook =
+              lib.optionalString run.config.install.enable (cleanStaleHooks pkgs run.config.configPath)
+              + (run.shellHook or "");
           };
 
         mkBaseCheck =
