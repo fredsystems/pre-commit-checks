@@ -159,8 +159,10 @@ javascript = {
 ```
 
 That hook then needs `node_modules`, so it runs in the dev shell after
-`npm ci` rather than in `nix flake check`. Without `tscCommand`, nixpkgs'
-TypeScript is used.
+`npm ci`; there, a missing `node_modules` fails the hook. The Nix sandbox
+(`nix flake check`) never has `node_modules`, so the hook is skipped there with
+a notice in the log. Without `tscCommand`, nixpkgs' TypeScript is used and runs
+everywhere.
 
 ### Repo-local hooks
 
