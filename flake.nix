@@ -55,7 +55,6 @@
         excludes = m.excludes or [ ];
         passthru = {
           devPackages = m.passthru.devPackages or [ ];
-          libPath = m.passthru.libPath or [ ];
         };
       };
 
@@ -69,7 +68,6 @@
           excludes = lib.concatLists (map (m: m.excludes) ms);
           passthru = {
             devPackages = lib.concatLists (map (m: m.passthru.devPackages) ms);
-            libPath = lib.concatLists (map (m: m.passthru.libPath) ms);
           };
         };
 
@@ -202,27 +200,26 @@
               ;
           };
 
+        # `rustToolchain` is required: the hooks run the consumer's own
+        # toolchain. See checks/rust.nix.
         mkRustCheck =
           {
             system,
+            rustToolchain,
             extraExcludes ? [ ],
             enableXtask ? false,
             xtaskType ? "ci",
-            extraLibPathPkgs ? [ ],
           }:
           let
-            pkgs = import nixpkgs {
-              inherit system;
-              overlays = [ (import rust-overlay) ];
-            };
+            pkgs = import nixpkgs { inherit system; };
           in
           import ./checks/rust.nix {
             inherit
               pkgs
+              rustToolchain
               extraExcludes
               enableXtask
               xtaskType
-              extraLibPathPkgs
               ;
           };
 
@@ -265,6 +262,7 @@
             enableBiome ? true,
             enableTsc ? false,
             tsConfig ? "tsconfig.json",
+            tscCommand ? null,
           }:
           let
             pkgs = import nixpkgs { inherit system; };
@@ -276,6 +274,7 @@
               enableBiome
               enableTsc
               tsConfig
+              tscCommand
               ;
           };
 
@@ -287,7 +286,14 @@
             system,
             src,
             extraExcludes ? [ ],
-            extraLibPathPkgs ? [ ],
+
+            # Repo-local hooks, merged over the bundles' hooks last. A hook of
+            # the same name as a bundle hook replaces it whole.
+            extraHooks ? { },
+
+            # Required with check_rust: the consumer's own toolchain (see
+            # checks/rust.nix).
+            rustToolchain ? null,
 
             check_rust ? false,
             check_docker ? false,
@@ -307,6 +313,9 @@
               enableFlake8 = true;
             },
 
+            # `tscCommand`: run the project's own tsc instead of nixpkgs', e.g.
+            # "acarshub-backend/node_modules/.bin/tsc" (relative to the repo
+            # root). See checks/javascript.nix.
             javascript ? {
               enableBiome = true;
               enableTsc = false;
@@ -325,12 +334,14 @@
 
             rust =
               if check_rust then
+                assert lib.assertMsg (rustToolchain != null)
+                  "pre-commit-checks: check_rust needs `rustToolchain`, the repo's own toolchain, e.g. pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml";
                 self.lib.mkRustCheck {
                   inherit
                     system
+                    rustToolchain
                     extraExcludes
                     enableXtask
-                    extraLibPathPkgs
                     ;
                   xtaskType = rust_options.xtaskCheck or "ci";
                 }
@@ -353,6 +364,7 @@
                 self.lib.mkJavascriptCheck {
                   inherit system extraExcludes;
                   inherit (javascript) enableBiome enableTsc tsConfig;
+                  tscCommand = javascript.tscCommand or null;
                 }
               else
                 null;
@@ -369,7 +381,7 @@
 
             hooksRun = self.lib.mkRun {
               inherit system src;
-              inherit (merged) hooks;
+              hooks = merged.hooks // extraHooks;
               inherit (merged) excludes;
             };
 
@@ -435,6 +447,14 @@
               }
               // args
             );
+
+          # Stands in for a consumer's own toolchain. rust-overlay is an input
+          # of this flake only for this.
+          rustToolchain =
+            (import nixpkgs {
+              inherit system;
+              overlays = [ (import rust-overlay) ];
+            }).rust-bin.stable.latest.default;
         in
         {
           # Back-compat: the original python variant.
@@ -445,16 +465,34 @@
 
           # Each language bundle layered on top of the base.
           suite-python = mk { check_python = true; };
-          suite-rust = mk { check_rust = true; };
+          suite-rust = mk {
+            check_rust = true;
+            inherit rustToolchain;
+          };
           suite-docker = mk { check_docker = true; };
           suite-javascript = mk { check_javascript = true; };
 
           # Everything at once: the maximal hook set a consumer could enable.
           suite-all = mk {
             check_rust = true;
+            inherit rustToolchain;
             check_docker = true;
             check_python = true;
             check_javascript = true;
+          };
+
+          # extraHooks is merged in, and replaces a bundle hook of the same
+          # name whole.
+          suite-extra-hooks = mk {
+            extraHooks = {
+              pcc-extra-hook = {
+                enable = true;
+                name = "extraHooks smoke test";
+                entry = "true";
+                pass_filenames = false;
+              };
+              check-yaml.enable = false;
+            };
           };
         }
       );

@@ -191,15 +191,21 @@ let
     check-yaml.enable = true;
     end-of-file-fixer.enable = true;
 
+    # Text files only, as end-of-file-fixer (a git-hooks built-in) already
+    # is. Without `types`, git-hooks defaults to every file, so these
+    # "fixed" fonts, archives and other binaries, and repos excluded them
+    # one extension at a time.
     trailing-whitespace = {
       enable = true;
       entry = "${pkgs.python3Packages.pre-commit-hooks}/bin/trailing-whitespace-fixer";
+      types = [ "text" ];
     };
 
     mixed-line-ending = {
       enable = true;
       entry = "${pkgs.python3Packages.pre-commit-hooks}/bin/mixed-line-ending";
       args = [ "--fix=auto" ];
+      types = [ "text" ];
     };
 
     check-executables-have-shebangs.enable = true;
@@ -365,9 +371,7 @@ in
   # CI that runs hooks in the Nix sandbox but must check links online.
   linkCheck = lycheeWrapper;
 
-  enabledPackages = [ ];
   passthru = {
     devPackages = [ ];
-    libPath = [ ];
   };
 }
