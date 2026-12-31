@@ -239,10 +239,17 @@ The other bundles' hooks come from `mkBaseCheck`, `mkDockerCheck`,
 
 On commit, a hook runs when at least one changed file passes the global
 excludes and the hook's own `files`, `excludes` and `types`. Exclude only files
-that nothing the hook runs can read: a test may read a Markdown file. Deleted
-files do not count, so a commit that deletes a source file and otherwise
-touches only excluded files skips the hook. `pre-commit run --all-files` and
-`nix flake check` look at every file, so they still run it.
+that nothing the hook runs can read: a test may read a Markdown file.
+
+Deleted files do not count. A commit that only deletes files skips the hook
+with or without `excludes`. Excluding files adds one more case: a commit that
+deletes a source file and otherwise touches only excluded files, where the
+edit to the now-excluded file used to trigger the hook.
+
+So before adding `excludes`, name the CI job that still runs the same tool over
+the whole project, and check that it really does. A `pre-commit run --all-files`
+step with `SKIP=<that hook>` does not, and a job behind a path filter does only
+if the filter sees deletions.
 
 An `extraHooks` entry that does not set `enable` is an evaluation error.
 git-hooks disables such a hook by default, so a partial entry like
