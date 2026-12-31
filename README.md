@@ -63,6 +63,31 @@ throttling, and excludes for placeholder hosts such as `http://dockerhost:8080`)
   file links are checked there.
 - **Opting out**: pass `enableLinkCheck = false` to `mkCheck`.
 
+### Shell scripts
+
+`shellcheck-bash` finds scripts by content, so one without an extension (an s6
+`with-contenv` script, say) is linted too. It reads the first two lines of each
+file: a `# shellcheck shell=bash` or `shell=sh` directive decides, otherwise a
+shebang naming `bash` or `sh`. Any other file is skipped.
+
+To leave files out, merge onto the bundle's hook:
+
+```nix
+extraHooks.shellcheck-bash =
+  (precommit-base.lib.mkBaseCheck { inherit system; }).hooks.shellcheck-bash
+  // {
+    excludes = [ "^vendor/" ];
+  };
+```
+
+Do not narrow it with `files` or `types`: scripts without an extension would
+silently stop being linted.
+
+On commit it lints only the changed files. Deleting or changing a file that
+another script sources does not lint that other script again. Only a run over
+every file does, such as `pre-commit run --all-files` in CI, so check that
+yours does not set `SKIP=shellcheck-bash`.
+
 ### Workflow linting
 
 GitHub Actions workflows are checked with actionlint using a shared config
