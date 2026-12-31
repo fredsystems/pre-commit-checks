@@ -553,21 +553,24 @@
 
           # Which files shellcheck-bash lints, and as which shell. Runs the
           # hook's own wrapper with a stand-in shellcheck that prints its
-          # arguments. grep and coreutils are withheld, so detection cannot
-          # go back to starting processes for every file.
+          # arguments. The wrapper gets no other tool, neither from its
+          # runtimeInputs nor from the caller's PATH, so detection cannot go
+          # back to starting processes for every file.
           shellcheck-selection =
             let
               pkgs = nixpkgs.legacyPackages.${system};
               withheld = throw "shellcheck-selection: the shellcheck wrapper must detect scripts with bash built-ins only";
-              wrapper =
+              hook =
                 (import ./checks/base.nix {
                   pkgs = pkgs // {
                     shellcheck = pkgs.writeShellScriptBin "shellcheck" ''printf '%s\n' "$@"'';
                     coreutils = withheld;
                     gnugrep = withheld;
                   };
-                }).hooks.shellcheck-bash.entry;
+                }).hooks.shellcheck-bash;
             in
+            assert lib.assertMsg (hook.types == [ "file" ] && hook.files == ".*")
+              "shellcheck-selection: shellcheck-bash must be given every file; narrowing it by type or name drops scripts without an extension";
             pkgs.runCommand "shellcheck-selection" { } ''
               mkdir files && cd files
 
@@ -580,6 +583,7 @@
               printf '#!/bin/sh\n# shellcheck shell=bash\n' > bash-directive-wins
               printf ' \t#shellcheck\tshell=bash\n' > bash-directive-only
               printf '#!/bin/bash\n' > 'bash name with spaces'
+              printf '#!/bin/bash\n' > ./-bash-leading-dash
 
               # Selected as sh.
               printf '#!/bin/sh\n' > sh-path
@@ -596,10 +600,15 @@
               printf '\0\377#!/bin/bash\n' > no-binary
               : > no-empty
               mkdir no-directory
+              # Comes right after bash-second-line, whose lines it must not
+              # inherit.
+              printf '#!/bin/bash\n' > bash-second-line-unreadable
+              chmod 000 bash-second-line-unreadable
 
               cat > ../expected <<'EOF'
               --shell=bash
               --external-sources
+              ./-bash-leading-dash
               bash name with spaces
               bash-contenv-crlf
               bash-directive-only
@@ -616,9 +625,12 @@
               sh-path
               EOF
 
+              # Fixes the order `*` expands in.
               LC_ALL=C
-              ${wrapper} * no-such-file > ../actual
-              diff -u ../expected ../actual
+              for locale in C C.UTF-8; do
+                LC_ALL="$locale" PATH=/no-such-directory ${hook.entry} * no-such-file > ../actual
+                diff -u ../expected ../actual
+              done
               touch "$out"
             '';
 

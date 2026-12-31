@@ -66,9 +66,10 @@ throttling, and excludes for placeholder hosts such as `http://dockerhost:8080`)
 ### Shell scripts
 
 `shellcheck-bash` finds scripts by content, so one without an extension (an s6
-`with-contenv` script, say) is linted too. It reads the first two lines of each
-file: a `# shellcheck shell=bash` or `shell=sh` directive decides, otherwise a
-shebang naming `bash` or `sh`. Any other file is skipped.
+`with-contenv` script, say) is linted too. In the first two lines of each file
+it looks for a `# shellcheck shell=bash` or `shell=sh` directive, then for a
+shebang naming `bash` or `sh`. A file with neither is skipped, even if its name
+ends in `.sh`: give a sourced library a directive so it is linted.
 
 To leave files out, merge onto the bundle's hook:
 
@@ -85,8 +86,9 @@ silently stop being linted.
 
 On commit it lints only the changed files. Deleting or changing a file that
 another script sources does not lint that other script again. Only a run over
-every file does, such as `pre-commit run --all-files` in CI, so check that
-yours does not set `SKIP=shellcheck-bash`.
+every file does: `pre-commit run --all-files`, or a build of the check itself
+(`nix flake check` without `--no-build`). Check that your CI has one, and that
+it does not set `SKIP=shellcheck-bash`.
 
 ### Workflow linting
 

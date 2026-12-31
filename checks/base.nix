@@ -31,6 +31,9 @@ let
       for f in "$@"; do
         [ -f "$f" ] || continue
 
+        # A name starting with a dash would be taken as an option.
+        [[ $f != -* ]] || f="./$f"
+
         # Read first 2 lines only (shebang + shellcheck directive). `read`
         # fails on a missing final newline but still sets the variable, and
         # an unreadable file leaves both empty.
