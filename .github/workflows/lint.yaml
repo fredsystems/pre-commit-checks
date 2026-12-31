@@ -35,6 +35,8 @@ jobs:
   # consumers. For every variant `lib.mkCheck` can produce, on both Linux
   # and macOS, the git-hooks run derivation must build: every hook binary
   # has to resolve and the suite has to execute cleanly against this repo.
+  # `extra-hooks-guard` is an evaluation test instead: mkCheck must reject
+  # extraHooks entries that would silently delete a hook.
   # =====================================================================
   hook-suite:
     name: Hook suite (${{ matrix.suite }} on ${{ matrix.os }})
