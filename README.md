@@ -69,7 +69,15 @@ throttling, and excludes for placeholder hosts such as `http://dockerhost:8080`)
 `with-contenv` script, say) is linted too. In the first two lines of each file
 it looks for a `# shellcheck shell=bash` or `shell=sh` directive, then for a
 shebang naming `bash` or `sh`. A file with neither is skipped, even if its name
-ends in `.sh`: give a sourced library a directive so it is linted.
+ends in `.sh`: give a sourced library a directive so it is linted. A script
+whose shebang is corrupt, with an invalid UTF-8 byte straight after `bash` or
+`sh`, can be skipped too.
+
+Earlier versions could silently skip a script, so updating this flake may
+report problems in one you have not touched. Fix the script. If a finding is
+wrong or deliberate, put `# shellcheck disable=SC<number>` above that line,
+with a comment saying why. Exclude the file only if it is not yours to fix,
+such as vendored code, and say so beside the exclude.
 
 To leave files out, merge onto the bundle's hook:
 
