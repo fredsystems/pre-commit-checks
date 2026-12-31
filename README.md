@@ -175,7 +175,9 @@ everywhere.
 ### Repo-local hooks
 
 `extraHooks` adds hooks of your own, merged over the bundles' hooks. A hook
-with the same name as a bundle hook replaces it whole:
+with the same name as a bundle hook replaces it whole; to change only part of
+one, see [Changing a bundle hook](#changing-a-bundle-hook). Every entry must
+set `enable`:
 
 ```nix
 extraHooks = {
@@ -195,6 +197,84 @@ Run it with:
 ```sh
 nix flake check
 ```
+
+### Changing a bundle hook
+
+To change when a bundle hook runs, merge the fields to change onto the
+bundle's own hook. `excludes` says "not for these files", and `files` says
+which files the hook runs for:
+
+```nix
+checks.pre-commit =
+  let
+    rustHooks =
+      (precommit-base.lib.mkRustCheck {
+        inherit system rustToolchain;
+        enableXtask = true;
+        xtaskType = "pc";
+      }).hooks;
+  in
+  precommit-base.lib.mkCheck {
+    inherit system rustToolchain;
+    src = ./.;
+    check_rust = true;
+    enableXtask = true;
+    rust_options.xtaskCheck = "pc";
+
+    extraHooks = {
+      # Skip the whole-project check for commits that touch only these files.
+      xtask-check = rustHooks.xtask-check // {
+        excludes = [ "^Documents/" ];
+      };
+      # Also run clippy when the sqlx query data changes.
+      cargo-clippy = rustHooks.cargo-clippy // {
+        files = "(\\.rs$|^\\.sqlx/)";
+      };
+    };
+  };
+```
+
+The other bundles' hooks come from `mkBaseCheck`, `mkDockerCheck`,
+`mkPythonCheck` and `mkJavascriptCheck` in the same way.
+
+On commit, a hook runs when at least one changed file passes the global
+excludes and the hook's own `files`, `excludes` and `types`. Exclude only files
+that nothing the hook runs can read: a test may read a Markdown file. Deleted
+files do not count, so a commit that deletes a source file and otherwise
+touches only excluded files skips the hook. `pre-commit run --all-files` and
+`nix flake check` look at every file, so they still run it.
+
+An `extraHooks` entry that does not set `enable` is an evaluation error.
+git-hooks disables such a hook by default, so a partial entry like
+`xtask-check.excludes = [ ... ]` would otherwise remove the hook silently. For
+a conditional hook, set `enable` to the condition. `mkMerge`, `mkIf` or
+`mkForce` around the whole of `extraHooks` is an error too, because it would
+drop every bundle hook; use `//` and `lib.optionalAttrs` there.
+
+The rest is not checked for you:
+
+- **Repeat the bundle's arguments.** The merged hook is built from the
+  arguments given to the bundle function (here `mkRustCheck`), not those given
+  to `mkCheck`. Without `xtaskType`, `xtask-check` runs `cargo xtask ci`, which
+  can be far heavier than `pc`. (Without `enableXtask = true` there is no hook
+  to merge onto, which is an error.)
+- **`//` replaces lists.** `prettier` already has `excludes`, which keep it off
+  Markdown, so extend them: `excludes = baseHooks.prettier.excludes ++ [ "^gen/" ]`,
+  with `baseHooks` from `mkBaseCheck`.
+- **`enable = true` without the merge drops this flake's settings.** If
+  git-hooks has a built-in hook of that name, the built-in runs instead:
+  `hadolint` loses its config, patched package and wider file match, and
+  `prettier` starts rewriting Markdown. This looks the same as a deliberate
+  replacement, so it is not an error. With no such built-in, evaluation fails
+  because `entry` has no value.
+- **Module values are not inspected.** An entry that is a function, a path, or
+  wrapped in `mkMerge`, `mkIf` or `mkForce` can still leave out `enable`
+  unnoticed. So can `enable = lib.mkIf false true`.
+- **`lib.mkRun` is not checked.** It takes the hook set as given, so a partial
+  entry there still removes the hook silently.
+- **Global excludes apply first.** `files` cannot bring back a file they
+  match. With `check_rust` they include `^Cargo.lock$` and `^target/`, so a
+  commit that changes only `Cargo.lock` runs no file-filtered hook.
 
 ### Binary cache
 

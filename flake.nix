@@ -72,6 +72,49 @@
         };
 
       # ──────────────────────────────────────────────────────────────
+      # extraHooks guard
+      #
+      # An extraHooks entry replaces the bundle hook of the same name whole,
+      # and git-hooks defaults `enable` to false. So a partial entry such as
+      # `xtask-check.excludes = [ ... ]` would delete the hook with no error.
+      # Every entry must therefore set `enable`; one that does not could only
+      # ever have been a hook that never runs.
+      #
+      # The whole of extraHooks must not be a module value either: `//` onto
+      # the bundles' hooks would turn the merged set into that value, and the
+      # module system would then read only its contents, dropping every
+      # bundle hook.
+      #
+      # An entry that is itself a module value (mkMerge, mkIf, mkForce, a
+      # function, a path) is passed through: what it defines is not known
+      # until the module system evaluates it.
+      #
+      # This is not in mkRun, because a bundle may itself hold a hook without
+      # `enable`: the rust bundle's xtask-check is empty without enableXtask.
+      # The `extra-hooks-guard` check covers what is rejected and accepted.
+      # ──────────────────────────────────────────────────────────────
+      incompleteExtraHooks =
+        extraHooks:
+        let
+          isIncomplete = hook: lib.isAttrs hook && !(hook ? _type) && !(hook ? enable);
+        in
+        lib.attrNames (lib.filterAttrs (_: isIncomplete) extraHooks);
+
+      checkExtraHooks =
+        extraHooks:
+        let
+          incomplete = incompleteExtraHooks extraHooks;
+        in
+        assert lib.assertMsg (!(extraHooks ? _type))
+          "pre-commit-checks: extraHooks must be a plain attribute set, not mkMerge, mkIf or mkForce around the whole set, which would drop every bundle hook. Combine sets with `//`, and add hooks conditionally with `lib.optionalAttrs`.";
+        assert lib.assertMsg (incomplete == [ ]) ''
+          pre-commit-checks: these extraHooks entries do not set `enable`, so they would silently never run: ${lib.concatStringsSep ", " incomplete}
+          An entry replaces a bundle hook of the same name whole. To change only some fields, merge onto the bundle hook: (precommit.lib.mkRustCheck { ... }).hooks.<id> // { excludes = [ ... ]; }
+          If the entry already does that, the bundle did not provide the hook with those arguments (xtask-check needs `enableXtask = true`).
+          A new hook needs `enable = true`; to turn a hook off, set `enable = false`; for a conditional hook, set `enable` to the condition. See "Changing a bundle hook" in the pre-commit-checks README.'';
+        extraHooks;
+
+      # ──────────────────────────────────────────────────────────────
       # Hook tool
       #
       # Every consumer runs its hooks with prek. git-hooks.nix's default
@@ -288,7 +331,8 @@
             extraExcludes ? [ ],
 
             # Repo-local hooks, merged over the bundles' hooks last. A hook of
-            # the same name as a bundle hook replaces it whole.
+            # the same name as a bundle hook replaces it whole, so every entry
+            # must set `enable` (see checkExtraHooks).
             extraHooks ? { },
 
             # Required with check_rust: the consumer's own toolchain (see
@@ -381,7 +425,7 @@
 
             hooksRun = self.lib.mkRun {
               inherit system src;
-              hooks = merged.hooks // extraHooks;
+              hooks = merged.hooks // checkExtraHooks extraHooks;
               inherit (merged) excludes;
             };
 
@@ -506,6 +550,104 @@
               check-yaml.enable = false;
             };
           };
+
+          # The extraHooks guard (checkExtraHooks) rejects plain entries that
+          # would silently never run, and leaves working ones alone. Without
+          # the guard all of `rejected` evaluates, so this check fails if it
+          # is removed or no longer wired into mkCheck. CI builds only the
+          # names listed in .github/workflows/lint.yaml.
+          extra-hooks-guard =
+            let
+              check =
+                extraHooks:
+                mk {
+                  check_rust = true;
+                  check_docker = true;
+                  enableXtask = true;
+                  inherit rustToolchain extraHooks;
+                };
+              rustHooks = args: (self.lib.mkRustCheck ({ inherit system rustToolchain; } // args)).hooks;
+
+              evaluates = extraHooks: (builtins.tryEval (check extraHooks).drvPath).success;
+              isEnabled = id: extraHooks: (check extraHooks).config.hooks.${id}.enable;
+              runs = id: extraHooks: evaluates extraHooks && isEnabled id extraHooks;
+              isOff = id: extraHooks: evaluates extraHooks && !(isEnabled id extraHooks);
+
+              partial.excludes = [ "^docs/" ];
+              whole = {
+                enable = true;
+                entry = "true";
+              };
+
+              rejected = {
+                partial-xtask.xtask-check = partial;
+                partial-bundle-hook.cargo-clippy = partial;
+                partial-builtin-hook.hadolint = partial;
+                merge-without-enableXtask.xtask-check = (rustHooks { }).xtask-check // partial;
+                entry-without-enable.pcc-extra-hook.entry = "true";
+                empty.pcc-extra-hook = { };
+                partial-beside-whole = {
+                  cargo-clippy = partial;
+                  pcc-extra-hook = whole;
+                };
+                whole-set-mkMerge = lib.mkMerge [ { pcc-extra-hook = whole; } ];
+                whole-set-mkIf = lib.mkIf true { pcc-extra-hook = whole; };
+                whole-set-mkForce = lib.mkForce { pcc-extra-hook = whole; };
+              };
+
+              # tryEval cannot see the error message, so the names it lists
+              # are checked here.
+              named = incompleteExtraHooks {
+                cargo-clippy = partial;
+                check-yaml.enable = false;
+                hadolint = partial;
+                pcc-extra-hook = whole;
+              };
+
+              # The merged hook keeps the bundle's command and gains the change.
+              mergeKeeps =
+                id: hook: change:
+                let
+                  extraHooks.${id} = hook // change;
+                  merged = (check extraHooks).config.hooks.${id};
+                  expected = {
+                    inherit (hook) entry args;
+                  }
+                  // change;
+                in
+                runs id extraHooks && lib.intersectAttrs expected merged == expected;
+
+              accepted = {
+                new-hook = runs "pcc-extra-hook" { pcc-extra-hook = whole; };
+                disable = isOff "check-yaml" { check-yaml.enable = false; };
+                enable-builtin = runs "gofmt" { gofmt.enable = true; };
+                merge-excludes = mergeKeeps "xtask-check" (rustHooks { enableXtask = true; }).xtask-check partial;
+                merge-files = mergeKeeps "cargo-clippy" (rustHooks { }).cargo-clippy {
+                  files = "\\.(rs|sql)$";
+                };
+                mkMerge = runs "pcc-extra-hook" { pcc-extra-hook = lib.mkMerge [ whole ]; };
+                mkIf = runs "pcc-extra-hook" { pcc-extra-hook = lib.mkIf true whole; };
+                function = runs "pcc-extra-hook" { pcc-extra-hook = _: whole; };
+              };
+
+              wronglyAccepted = lib.attrNames (lib.filterAttrs (_: evaluates) rejected);
+              wronglyRejected = lib.attrNames (lib.filterAttrs (_: ok: !ok) accepted);
+            in
+            assert lib.assertMsg (
+              wronglyAccepted == [ ]
+            ) "extra-hooks-guard: accepted, but must be rejected: ${lib.concatStringsSep ", " wronglyAccepted}";
+            assert lib.assertMsg (
+              wronglyRejected == [ ]
+            ) "extra-hooks-guard: must work, but does not: ${lib.concatStringsSep ", " wronglyRejected}";
+            assert lib.assertMsg (
+              named == [
+                "cargo-clippy"
+                "hadolint"
+              ]
+            ) "extra-hooks-guard: the error names the wrong entries: ${lib.concatStringsSep ", " named}";
+            nixpkgs.legacyPackages.${system}.runCommand "extra-hooks-guard" { } ''
+              echo "${toString (lib.length (lib.attrNames rejected))} shapes rejected, ${toString (lib.length (lib.attrNames accepted))} accepted" | tee "$out"
+            '';
         }
       );
 
