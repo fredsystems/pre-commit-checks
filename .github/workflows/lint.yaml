@@ -37,6 +37,8 @@ jobs:
   # has to resolve and the suite has to execute cleanly against this repo.
   # `extra-hooks-guard` is an evaluation test instead: mkCheck must reject
   # extraHooks entries that would silently delete a hook.
+  # `shellcheck-selection` runs the shellcheck-bash wrapper on sample files:
+  # it must select the right scripts, without starting a process per file.
   # =====================================================================
   hook-suite:
     name: Hook suite (${{ matrix.suite }} on ${{ matrix.os }})
@@ -57,6 +59,7 @@ jobs:
           - suite-all
           - suite-extra-hooks
           - extra-hooks-guard
+          - shellcheck-selection
 
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7

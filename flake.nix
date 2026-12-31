@@ -551,6 +551,89 @@
             };
           };
 
+          # Which files shellcheck-bash lints, and as which shell. Runs the
+          # hook's own wrapper with a stand-in shellcheck that prints its
+          # arguments. The wrapper gets no other tool, neither from its
+          # runtimeInputs nor from the caller's PATH, so detection cannot go
+          # back to starting processes for every file.
+          shellcheck-selection =
+            let
+              pkgs = nixpkgs.legacyPackages.${system};
+              withheld = throw "shellcheck-selection: the shellcheck wrapper must detect scripts with bash built-ins only";
+              hook =
+                (import ./checks/base.nix {
+                  pkgs = pkgs // {
+                    shellcheck = pkgs.writeShellScriptBin "shellcheck" ''printf '%s\n' "$@"'';
+                    coreutils = withheld;
+                    gnugrep = withheld;
+                  };
+                }).hooks.shellcheck-bash;
+            in
+            assert lib.assertMsg (hook.types == [ "file" ] && hook.files == ".*")
+              "shellcheck-selection: shellcheck-bash must be given every file; narrowing it by type or name drops scripts without an extension";
+            pkgs.runCommand "shellcheck-selection" { } ''
+              mkdir files && cd files
+
+              # Selected as bash.
+              printf '#!/bin/bash\n' > bash-path
+              printf '#!/usr/bin/env bash' > bash-env-no-newline
+              printf '#!/usr/bin/env -S bash -e\n' > bash-env-args
+              printf '#!/command/with-contenv bash\r\n' > bash-contenv-crlf
+              printf '# comment\n#!/bin/bash\n' > bash-second-line
+              printf '#!/bin/sh\n# shellcheck shell=bash\n' > bash-directive-wins
+              printf ' \t#shellcheck\tshell=bash\n' > bash-directive-only
+              printf '#!/bin/bash\n' > 'bash name with spaces'
+              printf '#!/bin/bash\n' > ./-bash-leading-dash
+
+              # Selected as sh.
+              printf '#!/bin/sh\n' > sh-path
+              printf '#!/bin/busybox sh\n' > sh-busybox
+              printf '#!/usr/bin/with-contenv sh\n' > sh-contenv
+              printf '#!/bin/bash\n# shellcheck shell=sh\n' > sh-directive-wins
+
+              # Not selected.
+              printf '#!/usr/bin/env python3\n' > no-python
+              printf '#!/bin/zsh\n' > no-zsh
+              printf '#!/bin/bash_like\n' > no-longer-word
+              printf 'x\ny\n#!/bin/bash\n' > no-third-line
+              printf 'echo bash\n' > no-shebang
+              printf '\0\377#!/bin/bash\n' > no-binary
+              : > no-empty
+              mkdir no-directory
+              # Comes right after bash-second-line, whose lines it must not
+              # inherit.
+              printf '#!/bin/bash\n' > bash-second-line-unreadable
+              chmod 000 bash-second-line-unreadable
+
+              cat > ../expected <<'EOF'
+              --shell=bash
+              --external-sources
+              ./-bash-leading-dash
+              bash name with spaces
+              bash-contenv-crlf
+              bash-directive-only
+              bash-directive-wins
+              bash-env-args
+              bash-env-no-newline
+              bash-path
+              bash-second-line
+              --shell=sh
+              --external-sources
+              sh-busybox
+              sh-contenv
+              sh-directive-wins
+              sh-path
+              EOF
+
+              # Fixes the order `*` expands in.
+              LC_ALL=C
+              for locale in C C.UTF-8; do
+                LC_ALL="$locale" PATH=/no-such-directory ${hook.entry} * no-such-file > ../actual
+                diff -u ../expected ../actual
+              done
+              touch "$out"
+            '';
+
           # The extraHooks guard (checkExtraHooks) rejects plain entries that
           # would silently never run, and leaves working ones alone. Without
           # the guard all of `rejected` evaluates, so this check fails if it

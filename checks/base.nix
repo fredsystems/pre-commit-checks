@@ -6,45 +6,50 @@
 }:
 
 let
+  # Every file in the repo reaches this wrapper, because a script need not have
+  # an extension (s6 `with-contenv` scripts mostly do not). So detection uses
+  # bash built-ins only: a process per file costs seconds of CPU on a run over
+  # all files. The regexes avoid `\b` and `\s`: those are GNU extensions, and
+  # bash uses the platform's regex library, which on macOS is not GNU's.
+  # The `shellcheck-selection` check covers which files are selected.
   shellcheckWrapper = pkgs.writeShellApplication {
     name = "shellcheck-wrapper";
-    runtimeInputs = [
-      pkgs.shellcheck
-      pkgs.coreutils
-      pkgs.gnugrep
-    ];
+    runtimeInputs = [ pkgs.shellcheck ];
     text = ''
       set -euo pipefail
 
       bash_files=()
       sh_files=()
 
+      bash_directive='^[[:space:]]*#[[:space:]]*shellcheck[[:space:]]+shell=bash'
+      sh_directive='^[[:space:]]*#[[:space:]]*shellcheck[[:space:]]+shell=sh'
+      # The shell's name as a whole word anywhere in the shebang, so `env`,
+      # `busybox` and `with-contenv` forms match as well as a direct path.
+      bash_shebang='^#!(.*[^[:alnum:]_])?bash([^[:alnum:]_]|$)'
+      sh_shebang='^#!(.*[^[:alnum:]_])?sh([^[:alnum:]_]|$)'
+
       for f in "$@"; do
         [ -f "$f" ] || continue
 
-        # Read first 2 lines only (shebang + shellcheck directive)
-        header="$(head -n 2 "$f" 2>/dev/null || true)"
+        # A name starting with a dash would be taken as an option.
+        [[ $f != -* ]] || f="./$f"
 
-        # 1️⃣ Explicit shellcheck directive wins
-        if echo "$header" | grep -Eq '^\s*#\s*shellcheck\s+shell=bash'; then
+        # Read first 2 lines only (shebang + shellcheck directive). `read`
+        # fails on a missing final newline but still sets the variable, and
+        # an unreadable file leaves both empty.
+        line1=
+        line2=
+        { IFS= read -r line1; IFS= read -r line2; } 2>/dev/null <"$f" || true
+
+        # An explicit shellcheck directive wins over the shebang.
+        if [[ $line1 =~ $bash_directive || $line2 =~ $bash_directive ]]; then
           bash_files+=("$f")
-          continue
-        fi
-
-        if echo "$header" | grep -Eq '^\s*#\s*shellcheck\s+shell=sh'; then
+        elif [[ $line1 =~ $sh_directive || $line2 =~ $sh_directive ]]; then
           sh_files+=("$f")
-          continue
-        fi
-
-        # 2️⃣ Shebang-based detection
-        if echo "$header" | grep -Eq '^#!.*\b(bash|env[[:space:]]+bash|with-contenv[[:space:]]+bash)\b'; then
+        elif [[ $line1 =~ $bash_shebang || $line2 =~ $bash_shebang ]]; then
           bash_files+=("$f")
-          continue
-        fi
-
-        if echo "$header" | grep -Eq '^#!.*\b(sh|env[[:space:]]+sh|busybox[[:space:]]+sh|with-contenv[[:space:]]+sh)\b'; then
+        elif [[ $line1 =~ $sh_shebang || $line2 =~ $sh_shebang ]]; then
           sh_files+=("$f")
-          continue
         fi
       done
 

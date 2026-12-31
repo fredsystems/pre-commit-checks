@@ -63,6 +63,41 @@ throttling, and excludes for placeholder hosts such as `http://dockerhost:8080`)
   file links are checked there.
 - **Opting out**: pass `enableLinkCheck = false` to `mkCheck`.
 
+### Shell scripts
+
+`shellcheck-bash` finds scripts by content, so one without an extension (an s6
+`with-contenv` script, say) is linted too. In the first two lines of each file
+it looks for a `# shellcheck shell=bash` or `shell=sh` directive, then for a
+shebang naming `bash` or `sh`. A file with neither is skipped, even if its name
+ends in `.sh`: give a sourced library a directive so it is linted. A script
+whose shebang is corrupt, with an invalid UTF-8 byte straight after `bash` or
+`sh`, can be skipped too.
+
+Earlier versions could silently skip a script, so updating this flake may
+report problems in one you have not touched. Fix the script. If a finding is
+wrong or deliberate, put `# shellcheck disable=SC<number>` above that line,
+with a comment saying why. Exclude the file only if it is not yours to fix,
+such as vendored code, and say so beside the exclude.
+
+To leave files out, merge onto the bundle's hook:
+
+```nix
+extraHooks.shellcheck-bash =
+  (precommit-base.lib.mkBaseCheck { inherit system; }).hooks.shellcheck-bash
+  // {
+    excludes = [ "^vendor/" ];
+  };
+```
+
+Do not narrow it with `files` or `types`: scripts without an extension would
+silently stop being linted.
+
+On commit it lints only the changed files. Deleting or changing a file that
+another script sources does not lint that other script again. Only a run over
+every file does: `pre-commit run --all-files`, or a build of the check itself
+(`nix flake check` without `--no-build`). Check that your CI has one, and that
+it does not set `SKIP=shellcheck-bash`.
+
 ### Workflow linting
 
 GitHub Actions workflows are checked with actionlint using a shared config
